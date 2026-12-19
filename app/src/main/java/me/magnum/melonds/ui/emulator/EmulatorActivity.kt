@@ -4378,6 +4378,7 @@ open class EmulatorActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
+                me.magnum.melonds.remote.RemoteScreenStreamer.stop()
         clearEditorPreview()
         releaseEmulatorUiResources()
     }
