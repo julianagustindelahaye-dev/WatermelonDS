@@ -18,6 +18,7 @@ class SecondaryDisplaySelector @Inject constructor() {
     }
 
     fun getSecondaryDisplay(context: Context, canHostGamePanel: (Display) -> Boolean = { false }): Display? {
+        me.magnum.melonds.remote.RemoteScreenStreamer.display?.takeIf { it.isValid }?.let { return it }
         val currentDisplay = ContextCompat.getDisplayOrDefault(context)
         return context.getSystemService<DisplayManager>()?.let { displayManager ->
             val presentationDisplays = displayManager.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION)
