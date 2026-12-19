@@ -1712,6 +1712,9 @@ open class EmulatorActivity : AppCompatActivity() {
             return
         }
         if (PhantomPlayer.current == null) gameDisplayOwner = Any()
+        me.magnum.melonds.remote.RemoteScreenStreamer.touchTarget = { presentation?.window?.decorView }
+        me.magnum.melonds.remote.RemoteScreenStreamer.start(this)
+        viewModel.setDualScreenPreset(DualScreenPreset.INTERNAL_TOP_EXTERNAL_BOTTOM)
         updateDisplays()
         getSystemService<DisplayManager>()?.registerDisplayListener(displayListener, null)
         getSystemService<InputManager>()?.registerInputDeviceListener(connectedControllerManager, null)
