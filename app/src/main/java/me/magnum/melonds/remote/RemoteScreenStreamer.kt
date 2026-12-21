@@ -44,6 +44,16 @@ object RemoteScreenStreamer {
     private const val CLIENT_TIMEOUT_NS = 3_000_000_000L
     private const val TAG = "RemoteScreenStreamer"
 
+    /** Bits del mensaje de botones: A B X Y L R START SELECT UP DOWN LEFT RIGHT. */
+    private val BUTTON_INPUTS = arrayOf(
+        me.magnum.melonds.domain.model.Input.A, me.magnum.melonds.domain.model.Input.B,
+        me.magnum.melonds.domain.model.Input.X, me.magnum.melonds.domain.model.Input.Y,
+        me.magnum.melonds.domain.model.Input.L, me.magnum.melonds.domain.model.Input.R,
+        me.magnum.melonds.domain.model.Input.START, me.magnum.melonds.domain.model.Input.SELECT,
+        me.magnum.melonds.domain.model.Input.UP, me.magnum.melonds.domain.model.Input.DOWN,
+        me.magnum.melonds.domain.model.Input.LEFT, me.magnum.melonds.domain.model.Input.RIGHT
+    )
+
     /** Pantalla virtual para que el selector de pantallas secundarias la use. */
     @Volatile
     var display: Display? = null
@@ -58,6 +68,7 @@ object RemoteScreenStreamer {
     @Volatile private var lastSeen = 0L
     @Volatile private var framesOut = 0
     @Volatile private var touchesRx = 0
+    @Volatile private var buttonMask = 0   // botones que el cliente tiene apretados
 
     private var codec: MediaCodec? = null
     private var inputSurface: Surface? = null
@@ -133,6 +144,7 @@ object RemoteScreenStreamer {
     fun stop() {
         running = false
         display = null
+        applyButtons(0)
         try { socket?.close() } catch (_: Exception) {}
         threads.forEach { it.interrupt() }
         threads.forEach { try { it.join(300) } catch (_: Exception) {} }
@@ -187,6 +199,21 @@ object RemoteScreenStreamer {
         try { view.dispatchTouchEvent(ev) } finally { ev.recycle() }
     }
 
+    /** Aplica el estado de botones del cliente; solo manda al emulador los que cambiaron. */
+    @Synchronized
+    private fun applyButtons(newMask: Int) {
+        val changed = newMask xor buttonMask
+        if (changed == 0) return
+        for (i in BUTTON_INPUTS.indices) {
+            if (((changed shr i) and 1) != 0) {
+                val pressed = ((newMask shr i) and 1) != 0
+                if (pressed) me.magnum.melonds.MelonEmulator.onInputDown(BUTTON_INPUTS[i])
+                else me.magnum.melonds.MelonEmulator.onInputUp(BUTTON_INPUTS[i])
+            }
+        }
+        buttonMask = newMask
+    }
+
     private fun sendStatus(s: DatagramSocket, to: SocketAddress) {
         val b = ByteArray(9)
         b[0] = 0x80.toByte()
@@ -202,6 +229,8 @@ object RemoteScreenStreamer {
         val p = DatagramPacket(buf, buf.size)
         var lastSeq = 0
         var haveSeq = false
+        var lastBtnSeq = 0
+        var haveBtnSeq = false
 
         while (running) {
             try {
@@ -216,6 +245,8 @@ object RemoteScreenStreamer {
             if (client != from) {
                 client = from
                 haveSeq = false
+                haveBtnSeq = false
+                applyButtons(0)
                 requestKeyFrame()
             }
             lastSeen = System.nanoTime()
@@ -223,6 +254,15 @@ object RemoteScreenStreamer {
             when (buf[0].toInt()) {
                 1 -> sendStatus(s, from)
                 3 -> requestKeyFrame()
+                4 -> if (p.length >= 7) {
+                    val bseq = ((buf[1].toInt() and 0xFF) shl 24) or ((buf[2].toInt() and 0xFF) shl 16) or
+                        ((buf[3].toInt() and 0xFF) shl 8) or (buf[4].toInt() and 0xFF)
+                    if (!(haveBtnSeq && (bseq - lastBtnSeq) <= 0)) {
+                        haveBtnSeq = true
+                        lastBtnSeq = bseq
+                        applyButtons(((buf[5].toInt() and 0xFF) shl 8) or (buf[6].toInt() and 0xFF))
+                    }
+                }
                 2 -> if (p.length >= 10) {
                     val seq = ((buf[1].toInt() and 0xFF) shl 24) or ((buf[2].toInt() and 0xFF) shl 16) or
                         ((buf[3].toInt() and 0xFF) shl 8) or (buf[4].toInt() and 0xFF)
@@ -257,7 +297,10 @@ object RemoteScreenStreamer {
                 if (!running) break else continue
             }
 
-            if (client != null && System.nanoTime() - lastSeen > CLIENT_TIMEOUT_NS) client = null
+            if (client != null && System.nanoTime() - lastSeen > CLIENT_TIMEOUT_NS) {
+                client = null
+                applyButtons(0)   // el cliente se fue: soltamos sus botones
+            }
             if (i < 0) continue
 
             val out = c.getOutputBuffer(i)
