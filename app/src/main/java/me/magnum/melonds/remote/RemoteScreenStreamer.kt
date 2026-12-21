@@ -44,7 +44,7 @@ object RemoteScreenStreamer {
     private const val CLIENT_TIMEOUT_NS = 3_000_000_000L
     private const val TAG = "RemoteScreenStreamer"
 
-    /** Bits del mensaje de botones: A B X Y L R START SELECT UP DOWN LEFT RIGHT. */
+    /** Bits del mensaje de botones: A B X Y L R START SELECT UP DOWN LEFT RIGHT (ZL/ZR no existen en DS). */
     private val BUTTON_INPUTS = arrayOf(
         me.magnum.melonds.domain.model.Input.A, me.magnum.melonds.domain.model.Input.B,
         me.magnum.melonds.domain.model.Input.X, me.magnum.melonds.domain.model.Input.Y,
@@ -254,6 +254,23 @@ object RemoteScreenStreamer {
             when (buf[0].toInt()) {
                 1 -> sendStatus(s, from)
                 3 -> requestKeyFrame()
+                5 -> if (p.length >= 11) {
+                    val bseq = ((buf[1].toInt() and 0xFF) shl 24) or ((buf[2].toInt() and 0xFF) shl 16) or
+                        ((buf[3].toInt() and 0xFF) shl 8) or (buf[4].toInt() and 0xFF)
+                    if (!(haveBtnSeq && (bseq - lastBtnSeq) <= 0)) {
+                        haveBtnSeq = true
+                        lastBtnSeq = bseq
+                        var m = ((buf[5].toInt() and 0xFF) shl 8) or (buf[6].toInt() and 0xFF)
+                        // La DS no tiene stick: el stick izquierdo hace de cruceta
+                        val lx = buf[7].toInt()
+                        val ly = buf[8].toInt()
+                        if (lx < -64) m = m or (1 shl 10)   // LEFT
+                        if (lx > 63) m = m or (1 shl 11)    // RIGHT
+                        if (ly < -64) m = m or (1 shl 8)    // UP
+                        if (ly > 63) m = m or (1 shl 9)     // DOWN
+                        applyButtons(m)
+                    }
+                }
                 4 -> if (p.length >= 7) {
                     val bseq = ((buf[1].toInt() and 0xFF) shl 24) or ((buf[2].toInt() and 0xFF) shl 16) or
                         ((buf[3].toInt() and 0xFF) shl 8) or (buf[4].toInt() and 0xFF)
